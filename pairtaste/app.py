@@ -15,9 +15,12 @@ from .engine import replay
 from .model import (ORDER_AB, ORDER_BA, CHOICE_FIRST, CHOICE_SECOND,
                     BallotLog, Flight)
 from .scenario import SAME_POT_THRESHOLD_PP, build_scenario
+from .retrain import RetrainError
+from .retrain_data import build_demo_service
 
 ROOT = Path(__file__).resolve().parent.parent
 INDEX_HTML = Path(__file__).resolve().parent / "static" / "index.html"
+RETRAIN_HTML = Path(__file__).resolve().parent / "static" / "retrain.html"
 BENCHMARK = ROOT / "benchmark.py"
 
 STATE = {}
@@ -27,6 +30,7 @@ def reset_state():
     STATE.clear()
     STATE.update(build_scenario())
     STATE["last_replay_ms"] = None
+    STATE["retrain"] = build_demo_service()
 
 
 def lean_text(overall):
@@ -123,9 +127,13 @@ class Handler(BaseHTTPRequestHandler):
         url = urlparse(self.path)
         if url.path == "/":
             self._send_html(INDEX_HTML)
+        elif url.path in ("/retrain", "/retrain.html"):
+            self._send_html(RETRAIN_HTML)
         elif url.path == "/api/state":
             swap = parse_qs(url.query).get("swap", ["0"])[0] == "1"
             self._send_json(state_json(swap=swap))
+        elif url.path.startswith("/api/retrain/"):
+            self._handle_retrain_get(url)
         else:
             self._send_json({"error": "not found"}, 404)
 
@@ -148,10 +156,89 @@ class Handler(BaseHTTPRequestHandler):
                 self._send_json(state_json())
             elif url.path == "/api/benchmark":
                 self._send_json(self._run_benchmark())
+            elif url.path.startswith("/api/retrain/"):
+                self._handle_retrain_post(url, self._read_json())
             else:
                 self._send_json({"error": "not found"}, 404)
         except (ValueError, KeyError) as exc:
             self._send_json({"error": str(exc)}, 400)
+
+    def _retrain_service(self):
+        svc = STATE.get("retrain")
+        if svc is None:
+            reset_state()
+            svc = STATE["retrain"]
+        return svc
+
+    def _send_retrain_error(self, exc):
+        self._send_json({"error": exc.code, "message": str(exc)}, exc.status)
+
+    def _handle_retrain_get(self, url):
+        q = parse_qs(url.query)
+        get = lambda key, default=None: q.get(key, [default])[0]
+        path = url.path
+        svc = self._retrain_service()
+        try:
+            if path == "/api/retrain/boot":
+                overview = svc.trainer_overview(svc.trainer_token)
+                self._send_json({"trainer_token": svc.trainer_token, **overview})
+                return
+            prefix = "/api/retrain/papers/"
+            if path.startswith(prefix):
+                rest = path[len(prefix):]
+                parts = [p for p in rest.split("/") if p]
+                paper_id = parts[0] if parts else None
+                token = get("token")
+                code = get("code")
+                if len(parts) == 2 and parts[1] == "reveal":
+                    tag_id = get("tag_id")
+                    self._send_json(svc.reveal(
+                        paper_id=paper_id, token=token, code=code, tag_id=tag_id))
+                    return
+                if len(parts) == 1:
+                    self._send_json(svc.student_view(
+                        paper_id=paper_id, token=token, code=code))
+                    return
+            self._send_json({"error": "not found"}, 404)
+        except RetrainError as exc:
+            self._send_retrain_error(exc)
+
+    def _handle_retrain_post(self, url, body):
+        path = url.path
+        svc = self._retrain_service()
+        try:
+            if path == "/api/retrain/trainer/overview":
+                self._send_json(svc.trainer_overview(str(body.get("trainer_token") or "")))
+                return
+            if path == "/api/retrain/trainer/paper":
+                self._send_json(svc.trainer_paper(
+                    str(body.get("trainer_token") or ""),
+                    str(body.get("paper_id") or "")))
+                return
+            if path == "/api/retrain/trainer/sessions":
+                self._send_json(svc.trainer_sessions(
+                    str(body.get("trainer_token") or "")))
+                return
+            if path == "/api/retrain/trainer/rebuild":
+                mode = str(body.get("mode") or "first_sip")
+                self._send_json(svc.trainer_rebuild(
+                    str(body.get("trainer_token") or ""), mode))
+                return
+            prefix = "/api/retrain/papers/"
+            if path.startswith(prefix) and path.endswith("/answer"):
+                rest = path[len(prefix):-len("/answer")]
+                paper_id = rest.strip("/") or None
+                self._send_json(svc.submit(
+                    paper_id=paper_id,
+                    token=body.get("token"),
+                    code=body.get("code"),
+                    tag_id=str(body.get("tag_id") or ""),
+                    choice=body.get("choice"),
+                    played_slots=body.get("played_slots") or ()))
+                return
+            self._send_json({"error": "not found"}, 404)
+        except RetrainError as exc:
+            self._send_retrain_error(exc)
 
     def _add_ballot(self, body):
         fid = int(body["flight_id"])

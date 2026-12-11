@@ -1,0 +1,505 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>复训出卷 · 匿名练习卷</title>
+<style>
+  :root { --ok: #1a7f37; --bad: #b42318; --line: #d0d7de; --bg: #f6f8fa;
+          --coffee: #4a2c14; --gold: #b8860b; }
+  * { box-sizing: border-box; }
+  body { font-family: "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+         margin: 0; background: var(--bg); color: #1f2328; }
+  header { background: var(--coffee); color: #fff; padding: 14px 24px;
+           display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
+  header h1 { margin: 0; font-size: 20px; }
+  header a { color: #ffd9a8; font-size: 13px; text-decoration: none; }
+  .tabs { display: flex; gap: 4px; margin-left: auto; }
+  .tabs button { background: rgba(255,255,255,.12); color: #fff; border: 1px solid rgba(255,255,255,.35);
+                 padding: 6px 16px; border-radius: 6px 6px 0 0; cursor: pointer; font: inherit; }
+  .tabs button.active { background: var(--bg); color: var(--coffee); font-weight: 700; }
+  main { max-width: 1120px; margin: 0 auto; padding: 18px 24px 60px; }
+  .card { background: #fff; border: 1px solid var(--line); border-radius: 8px; padding: 16px 18px; margin-bottom: 14px; }
+  h2 { font-size: 17px; margin: 0 0 10px; }
+  h3 { font-size: 15px; margin: 0 0 8px; }
+  .muted { color: #57606a; font-size: 13px; }
+  button { font: inherit; padding: 7px 16px; border: 1px solid var(--line);
+           border-radius: 6px; background: #fff; cursor: pointer; }
+  button:hover:not(:disabled) { background: #eef1f4; }
+  button.primary { background: var(--coffee); color: #fff; border-color: var(--coffee); }
+  button.primary:disabled { opacity: .45; cursor: not-allowed; }
+  button.small { padding: 3px 10px; font-size: 12px; }
+  input[type=text], input[type=password] { font: inherit; padding: 7px 10px;
+           border: 1px solid var(--line); border-radius: 6px; min-width: 220px; }
+  .row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+  table { border-collapse: collapse; width: 100%; margin: 8px 0; font-size: 13px; }
+  th, td { border: 1px solid var(--line); padding: 5px 8px; text-align: left; }
+  th { background: #f0f3f6; }
+  .tag { display: inline-block; font-size: 12px; padding: 1px 8px; border-radius: 10px;
+         background: #eaeef2; }
+  .tag.off { background: #fde2e0; color: #8a1c12; }
+  .tag.zero { background: #e6f4ea; color: #14532d; }
+  .ok-text { color: var(--ok); font-weight: 700; }
+  .bad-text { color: var(--bad); font-weight: 700; }
+  .chips { display: flex; gap: 6px; flex-wrap: wrap; margin: 10px 0; }
+  .chip { border: 1px solid var(--line); border-radius: 16px; padding: 3px 12px;
+          font-size: 12px; cursor: pointer; background: #fff; }
+  .chip.active { border-color: var(--coffee); box-shadow: 0 0 0 2px rgba(74,44,20,.18); font-weight: 700; }
+  .chip.done-ok { background: #e6f4ea; border-color: #9bd1ab; }
+  .chip.done-bad { background: #fdecea; border-color: #f0a89f; }
+  .cups { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 12px 0; }
+  .cup { border: 2px dashed var(--line); border-radius: 10px; padding: 16px; text-align: center; }
+  .cup.played { border-style: solid; border-color: #9bd1ab; background: #f6fbf7; }
+  .cup.playing { border-color: var(--gold); background: #fffaf0; }
+  .cup .glyph { font-size: 40px; line-height: 1; margin-bottom: 8px; }
+  .bar { height: 6px; background: #eaeef2; border-radius: 3px; overflow: hidden; margin-top: 10px; }
+  .bar > i { display: block; height: 100%; width: 0; background: var(--gold); transition: width .1s linear; }
+  .reveal { border-radius: 8px; padding: 12px 16px; margin-top: 12px; font-size: 14px; }
+  .reveal.right { background: #e6f4ea; border: 1px solid #9bd1ab; }
+  .reveal.wrong { background: #fdecea; border: 1px solid #f0a89f; }
+  .reveal.secret { background: #fff8e6; border: 1px solid #e8c468; }
+  .err { color: var(--bad); font-weight: 600; }
+  .hide { display: none !important; }
+  .note { background: #eef4ff; border: 1px solid #b9d0f5; border-radius: 8px;
+          padding: 10px 14px; font-size: 13px; margin-bottom: 14px; }
+  code { background: #f0f3f6; padding: 1px 5px; border-radius: 4px; font-size: 12px; }
+  .mono { font-family: ui-monospace, Menlo, Consolas, monospace; }
+  .link-cell { max-width: 320px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+</style>
+</head>
+<body>
+<header>
+  <h1>复训出卷 · 匿名练习卷</h1>
+  <a href="/">← 返回对饮评测台</a>
+  <div class="tabs">
+    <button id="tab-student" class="active" type="button">学员练习</button>
+    <button id="tab-trainer" type="button">培训师控制台</button>
+  </div>
+</header>
+
+<main>
+  <!-- ===================== 学员工作台 ===================== -->
+  <section id="panel-student">
+    <div class="note">
+      每张练习卷按<b>学员编号 + 匿名券码</b>单独签发。做题时请先逐杯播放品饮、提交你的判断，
+      <b>提交之后</b>才会揭晓上杯顺序与答案；任何人都无法用自己的券码打开他人的卷子——
+      即使两位评委同名同姓也一样。
+    </div>
+
+    <div class="card" id="login-card">
+      <h2>领取 / 打开练习卷</h2>
+      <div class="row">
+        <label>练习卷编号 <input type="text" id="in-paper" placeholder="RP-0001" size="12"></label>
+        <label>匿名券码 <input type="password" id="in-token" placeholder="卷码（培训师提供的链接里）" size="26"></label>
+        <button class="primary" id="btn-open">打开卷子</button>
+      </div>
+      <div class="row" style="margin-top:8px">
+        <input type="text" id="in-code" placeholder="或直接粘贴完整 access code：RP-0001.xxxxxxxx" style="min-width:420px">
+        <button id="btn-code">用 access code 打开</button>
+      </div>
+      <div id="login-msg" class="err" style="margin-top:8px"></div>
+    </div>
+
+    <div id="paper-panel" class="hide">
+      <div class="card">
+        <div class="row" style="justify-content:space-between">
+          <div>
+            <h2 style="margin-bottom:2px">匿名复训练习卷 <span class="tag" id="paper-id-tag"></span></h2>
+            <div class="muted" id="paper-progress-text"></div>
+          </div>
+          <button class="small" id="btn-switch-paper">换一张卷</button>
+        </div>
+        <div class="chips" id="item-chips"></div>
+      </div>
+
+      <div class="card" id="item-card"></div>
+    </div>
+  </section>
+
+  <!-- ===================== 培训师控制台 ===================== -->
+  <section id="panel-trainer" class="hide">
+    <div class="note">
+      培训师按「首口相对次口的系统性偏差」排序复训名单，只为每位学员生成<b>本人做错样签</b>组成的匿名卷。
+      券码与作答按卷隔离；本控制台的令牌只在培训师侧使用。
+    </div>
+    <div class="card">
+      <div class="row">
+        <label>培训师令牌 <input type="password" id="tr-token" size="34"></label>
+        <button class="primary" id="btn-tr-load">载入复训名单</button>
+        <button id="btn-tr-rebuild-first">按「只在第一口判错」重建</button>
+        <button id="btn-tr-rebuild-all">按「全部本人错题」重建</button>
+      </div>
+      <div id="tr-msg" style="margin-top:8px" class="muted"></div>
+    </div>
+    <div class="card">
+      <h2>复训名单 <span class="muted" id="tr-summary"></span></h2>
+      <div style="overflow-x:auto">
+        <table id="roster-table">
+          <thead><tr>
+            <th>学员编号</th><th>姓名</th><th>首口偏差</th><th>第一口错场</th>
+            <th>本人错题</th><th>卷号</th><th>题数</th><th>匿名学员链接</th><th></th>
+          </tr></thead>
+          <tbody></tbody>
+        </table>
+      </div>
+    </div>
+    <div class="card hide" id="tr-paper-card">
+      <h2 id="tr-paper-title">卷子明细</h2>
+      <div id="tr-paper-detail"></div>
+    </div>
+  </section>
+</main>
+
+<script>
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c =>
+  ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+
+async function api(path, body) {
+  const opt = body === undefined ? {} :
+    {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)};
+  const r = await fetch(path, opt);
+  let data = null;
+  try { data = await r.json(); } catch (e) { data = {error: "bad_response"}; }
+  if (!r.ok) throw Object.assign(new Error(data.message || data.error || ("HTTP " + r.status)),
+                                 {code: data.error, status: r.status});
+  return data;
+}
+
+function switchTab(which) {
+  $("tab-student").classList.toggle("active", which === "student");
+  $("tab-trainer").classList.toggle("active", which === "trainer");
+  $("panel-student").classList.toggle("hide", which !== "student");
+  $("panel-trainer").classList.toggle("hide", which !== "trainer");
+  if (which === "trainer" && !$("tr-token").value) loadBoot();
+}
+$("tab-student").onclick = () => switchTab("student");
+$("tab-trainer").onclick = () => switchTab("trainer");
+
+/* ---------------- 学员端 ---------------- */
+const student = { pid: null, token: null, view: null, idx: 0, played: {} };
+
+function credentialFromUrl() {
+  const q = new URLSearchParams(location.search);
+  if (q.get("code")) {
+    const [pid, tok] = q.get("code").split(".");
+    return {pid, token: tok};
+  }
+  return {pid: q.get("paper") || "", token: q.get("token") || ""};
+}
+
+async function openPaper(pid, token) {
+  $("login-msg").textContent = "";
+  if (!pid || !token) { $("login-msg").textContent = "请填写练习卷编号和券码"; return; }
+  try {
+    const view = await api(`/api/retrain/papers/${encodeURIComponent(pid)}?token=${encodeURIComponent(token)}`);
+    student.pid = pid; student.token = token; student.view = view;
+    student.idx = 0; student.played = {};
+    $("login-card").classList.add("hide");
+    $("paper-panel").classList.remove("hide");
+    renderPaper();
+  } catch (e) {
+    $("login-msg").textContent = "打开失败：" + e.message + "（券码与卷子不匹配，或卷子已被重建）";
+  }
+}
+
+$("btn-open").onclick = () =>
+  openPaper($("in-paper").value.trim(), $("in-token").value.trim());
+$("btn-code").onclick = () => {
+  const code = $("in-code").value.trim();
+  const dot = code.indexOf(".");
+  if (dot < 0) { $("login-msg").textContent = "access code 形如 RP-0001.xxxx"; return; }
+  openPaper(code.slice(0, dot), code.slice(dot + 1));
+};
+$("btn-switch-paper").onclick = () => {
+  $("paper-panel").classList.add("hide");
+  $("login-card").classList.remove("hide");
+  $("in-token").value = "";
+};
+
+function renderPaper() {
+  const v = student.view;
+  $("paper-id-tag").textContent = v.paper_id + " · 匿名";
+  const p = v.progress;
+  $("paper-progress-text").textContent =
+    `共 ${v.n_items} 题 · 已提交 ${p.answered} 题 · 答对 ${p.correct} 题 · 待做 ${p.remaining} 题`;
+  const chips = $("item-chips");
+  chips.innerHTML = "";
+  v.items.forEach((it, i) => {
+    const ans = v.answers[it.tag_id];
+    const c = document.createElement("button");
+    c.type = "button";
+    c.className = "chip" + (i === student.idx ? " active" : "") +
+      (ans ? (ans.correct ? " done-ok" : " done-bad") : "");
+    c.textContent = `${i + 1}. ${it.tag_id}${ans ? (ans.correct ? " ✓" : " ✗") : ""}`;
+    c.onclick = () => { student.idx = i; renderPaper(); };
+    chips.appendChild(c);
+  });
+  renderItem();
+}
+
+function playCup(cupEl, btn, slot, tagId) {
+  if (student.played[tagId] && student.played[tagId][slot - 1]) return;
+  cupEl.classList.add("playing");
+  btn.disabled = true;
+  btn.textContent = "播放中…";
+  const bar = cupEl.querySelector(".bar > i");
+  const t0 = performance.now(), DURATION = 900;
+  function tick(now) {
+    const k = Math.min(1, (now - t0) / DURATION);
+    bar.style.width = (k * 100) + "%";
+    if (k < 1) requestAnimationFrame(tick);
+    else {
+      cupEl.classList.remove("playing");
+      cupEl.classList.add("played");
+      btn.textContent = "已播放 ✓";
+      student.played[tagId] = student.played[tagId] || [false, false];
+      student.played[tagId][slot - 1] = true;
+      refreshSubmitState(tagId);
+    }
+  }
+  requestAnimationFrame(tick);
+}
+
+function refreshSubmitState(tagId) {
+  const ps = student.played[tagId] || [];
+  const both = ps[0] && ps[1];
+  const btn = $("btn-submit-answer");
+  if (btn) btn.disabled = !both || !document.querySelector(`input[name=choice-${tagId}]:checked`);
+  const hint = $("play-hint");
+  if (hint) hint.textContent = both ? "两杯均已逐杯播放，可以提交判断" : "请先逐杯播放完第 1、2 杯";
+}
+
+function renderItem() {
+  const v = student.view;
+  const it = v.items[student.idx];
+  const tagId = it.tag_id;
+  const ans = v.answers[tagId];
+  const reveal = v.reveals[tagId];
+  const card = $("item-card");
+  const kindTag = it.kind === "off_flavor"
+    ? `<span class="tag off">真异味样 · ${esc(it.defect)}</span>`
+    : it.kind === "zero_control" ? `<span class="tag zero">零差对照</span>`
+    : `<span class="tag">教学样签</span>`;
+
+  let html = `
+    <h3>第 ${student.idx + 1} 题 / 共 ${v.n_items} 题　${esc(it.title)} ${kindTag}</h3>
+    <div style="font-size:15px;margin:6px 0">${esc(it.question)}</div>
+    <div class="muted">${esc(it.playback.hint)}</div>
+    <div class="cups">
+      ${it.cups.map(c => `
+        <div class="cup" id="cup-${tagId}-${c.slot}">
+          <div class="glyph">☕</div>
+          <div><b>${esc(c.code)}</b>（播放顺序第 ${c.seq} 杯）</div>
+          <button class="small" type="button" id="play-${tagId}-${c.slot}">▶ 逐杯播放第 ${c.slot} 杯</button>
+          <div class="bar"><i></i></div>
+        </div>`).join("")}
+    </div>`;
+
+  if (ans && reveal) {
+    html += completedHtml(it, ans, reveal);
+  } else {
+    html += `
+      <div id="judge-area">
+        <div style="margin:10px 0;font-weight:600">你的判断（提交后才揭晓上杯顺序）：</div>
+        <div class="row" style="gap:18px">
+          <label><input type="radio" name="choice-${tagId}" value="first"> 第一杯（先喝的那杯）</label>
+          <label><input type="radio" name="choice-${tagId}" value="second"> 第二杯（后喝的那杯）</label>
+        </div>
+        <div class="row" style="margin-top:12px">
+          <button class="primary" id="btn-submit-answer" disabled>提交判断并揭晓上杯顺序</button>
+          <span class="muted" id="play-hint">请先逐杯播放完第 1、2 杯</span>
+        </div>
+        <div id="answer-msg" class="err" style="margin-top:8px"></div>
+      </div>`;
+  }
+  card.innerHTML = html;
+
+  it.cups.forEach(c => {
+    const btn = $(`play-${tagId}-${c.slot}`);
+    const cupEl = $(`cup-${tagId}-${c.slot}`);
+    const already = student.played[tagId] && student.played[tagId][c.slot - 1];
+    if (already) { cupEl.classList.add("played"); btn.textContent = "已播放 ✓"; btn.disabled = true; }
+    btn.onclick = () => playCup(cupEl, btn, c.slot, tagId);
+  });
+
+  if (!ans) {
+    document.querySelectorAll(`input[name=choice-${tagId}]`).forEach(r =>
+      r.addEventListener("change", () => refreshSubmitState(tagId)));
+    $("btn-submit-answer").onclick = () => submitAnswer(it);
+    refreshSubmitState(tagId);
+  } else {
+    const nextBtn = $("btn-next-item");
+    if (nextBtn) nextBtn.onclick = () => gotoNextUnanswered();
+  }
+}
+
+function gotoNextUnanswered() {
+  const v = student.view;
+  for (let i = student.idx + 1; i < v.items.length; i++) {
+    if (!v.answers[v.items[i].tag_id]) {
+      student.idx = i;
+      renderPaper();
+      return;
+    }
+  }
+  alert("本卷题目已全部完成，可在上方题签间切换回顾");
+}
+
+function completedHtml(it, ans, rv) {
+  const choiceLabel = {first: "第一杯", second: "第二杯"};
+  return `
+    <div class="reveal ${ans.correct ? "right" : "wrong"}">
+      <div style="font-size:16px;margin-bottom:6px">
+        ${ans.correct ? "✅ 判断正确" : "❌ 本题判错，已收入你的复训记录"}
+        （你的判断：<b>${choiceLabel[ans.choice] || ans.choice}</b>）
+      </div>
+      <div class="reveal secret" style="margin-top:8px">
+        <b>上杯顺序揭晓（提交后可见）：</b>本场重做顺序为
+        <code>${rv.serve_order === "AB" ? "先上样A → 后上样B" : "先上样B → 后上样A"}</code><br>
+        · 第一杯（先喝）实际是：<b>${esc(rv.first_cup_sample)}</b><br>
+        · 第二杯（后喝）实际是：<b>${esc(rv.second_cup_sample)}</b><br>
+        · 标准答案应选：<b>${choiceLabel[rv.correct_choice] || rv.correct_choice}</b>
+      </div>
+    </div>
+    <div class="row" style="margin-top:12px;justify-content:space-between">
+      <button id="btn-next-item">下一题 →</button>
+    </div>`;
+}
+
+async function submitAnswer(it) {
+  const tagId = it.tag_id;
+  const checked = document.querySelector(`input[name=choice-${tagId}]:checked`);
+  const msg = $("answer-msg");
+  if (!checked) { msg.textContent = "请先选择你的判断"; return; }
+  const btn = $("btn-submit-answer");
+  btn.disabled = true; btn.textContent = "提交中…";
+  try {
+    const r = await api(`/api/retrain/papers/${encodeURIComponent(student.pid)}/answer`, {
+      token: student.token, tag_id: tagId, choice: checked.value,
+      played_slots: [1, 2],
+    });
+    student.view.answers[tagId] = r.answer;
+    student.view.reveals[tagId] = r.reveal;
+    student.view.progress.answered = Object.keys(student.view.answers).length;
+    student.view.progress.correct = Object.values(student.view.answers).filter(a => a.correct).length;
+    student.view.progress.remaining = student.view.n_items - student.view.progress.answered;
+    renderPaper();
+  } catch (e) {
+    msg.textContent = "提交失败：" + e.message;
+    btn.disabled = false; btn.textContent = "提交判断并揭晓上杯顺序";
+  }
+}
+
+/* ---------------- 培训师端 ---------------- */
+let trainerToken = "";
+
+async function loadBoot() {
+  $("tr-msg").textContent = "正在载入演示名册…";
+  try {
+    const b = await api("/api/retrain/boot");
+    trainerToken = b.trainer_token;
+    $("tr-token").value = trainerToken;
+    renderRoster(b);
+    $("tr-msg").innerHTML = `已载入 ${b.n_papers} 份匿名卷（样签 ${b.n_tags} 张，学员 ${b.n_students} 名，模式 ${esc(b.mode)}）。`;
+  } catch (e) {
+    $("tr-msg").innerHTML = '<span class="err">载入失败：' + esc(e.message) + "</span>";
+  }
+}
+
+$("btn-tr-load").onclick = async () => {
+  trainerToken = $("tr-token").value.trim();
+  try {
+    const b = await api("/api/retrain/trainer/overview", {trainer_token: trainerToken});
+    renderRoster(b);
+    $("tr-msg").textContent = `已载入 ${b.n_papers} 份匿名卷（模式 ${b.mode}）。`;
+  } catch (e) { $("tr-msg").innerHTML = '<span class="err">' + esc(e.message) + "</span>"; }
+};
+
+async function rebuild(mode) {
+  trainerToken = $("tr-token").value.trim();
+  $("tr-msg").textContent = "重建中（将签发全新券码）…";
+  try {
+    const b = await api("/api/retrain/trainer/rebuild", {trainer_token: trainerToken, mode});
+    renderRoster(b);
+    $("tr-paper-card").classList.add("hide");
+    $("tr-msg").innerHTML = `已按 <b>${mode === "first_sip" ? "只在第一口判错" : "全部本人错题"}</b> 重建 ${b.n_papers} 份卷，旧链接立即失效。`;
+  } catch (e) { $("tr-msg").innerHTML = '<span class="err">' + esc(e.message) + "</span>"; }
+}
+$("btn-tr-rebuild-first").onclick = () => rebuild("first_sip");
+$("btn-tr-rebuild-all").onclick = () => rebuild("all_wrong");
+
+function pp(x) { return x === null || x === undefined ? "—" : (x >= 0 ? "+" : "") + x.toFixed(1) + " pp"; }
+
+function renderRoster(b) {
+  $("tr-summary").textContent = `　共 ${b.roster.length} 人 / ${b.n_tags} 张样签`;
+  const tb = document.querySelector("#roster-table tbody");
+  tb.innerHTML = "";
+  for (const e of b.roster) {
+    const url = `${location.origin}/retrain?paper=${encodeURIComponent(e.paper_id)}&token=${encodeURIComponent(e.token)}`;
+    const tr = document.createElement("tr");
+    tr.innerHTML = `
+      <td class="mono">${esc(e.student_id)}</td>
+      <td><b>${esc(e.name)}</b><div class="muted">姓：${esc(e.surname)}</div></td>
+      <td style="text-align:right" class="${(e.bias_first_pp ?? 0) >= 10 ? "bad-text" : ""}">${pp(e.bias_first_pp)}</td>
+      <td style="text-align:right">${e.n_first_sip_errors}</td>
+      <td style="text-align:right">${e.n_wrong}</td>
+      <td class="mono">${esc(e.paper_id)}</td>
+      <td style="text-align:right">${e.n_items}</td>
+      <td class="link-cell"><a href="${esc(url)}" target="_blank" title="${esc(url)}">${esc(url)}</a>
+        <button class="small" data-copy="${esc(url)}">复制</button></td>
+      <td><button class="small" data-paper="${esc(e.paper_id)}">查看卷子</button></td>`;
+    tb.appendChild(tr);
+  }
+  tb.querySelectorAll("button[data-copy]").forEach(btn => btn.onclick = async () => {
+    try { await navigator.clipboard.writeText(btn.dataset.copy); btn.textContent = "已复制";
+      setTimeout(() => btn.textContent = "复制", 1200); }
+    catch (e) { prompt("复制学员链接：", btn.dataset.copy); }
+  });
+  tb.querySelectorAll("button[data-paper]").forEach(btn => btn.onclick = () => inspectPaper(btn.dataset.paper));
+}
+
+async function inspectPaper(paperId) {
+  trainerToken = $("tr-token").value.trim() || trainerToken;
+  try {
+    const p = await api("/api/retrain/trainer/paper",
+      {trainer_token: trainerToken, paper_id: paperId});
+    $("tr-paper-card").classList.remove("hide");
+    $("tr-paper-title").textContent =
+      `${p.paper_id} · 学员 ${p.student_id} ${p.student_name} · 模式 ${p.mode} · 已答 ${Object.keys(p.answers).length}/${p.item_ids.length}`;
+    const rows = p.item_ids.map(tid => {
+      const rv = p.reveals[tid];
+      const ans = p.answers[tid];
+      const t = p.tags[tid] || {};
+      return `<tr>
+        <td class="mono">${esc(tid)}</td><td>${esc(t.title || "")}</td>
+        <td>${rv.serve_order}</td>
+        <td>${esc(rv.first_cup_sample)}</td><td>${esc(rv.second_cup_sample)}</td>
+        <td>${esc({first:"第一杯",second:"第二杯"}[rv.correct_choice] || rv.correct_choice)}</td>
+        <td>${ans ? `${esc({first:"第一杯",second:"第二杯"}[ans.choice] || ans.choice)} ${ans.correct ? '<span class="ok-text">✓</span>' : '<span class="bad-text">✗</span>'}` : '<span class="muted">未作答</span>'}</td>
+      </tr>`;
+    }).join("");
+    $("tr-paper-detail").innerHTML = `
+      <div class="muted" style="margin-bottom:6px">券码 <code class="mono">${esc(p.token)}</code>
+        · access code <code class="mono">${esc(p.access_code)}</code></div>
+      <div style="overflow-x:auto"><table>
+        <thead><tr><th>样签</th><th>名称</th><th>重做顺序</th><th>第一杯实际样</th>
+        <th>第二杯实际样</th><th>标准答案位</th><th>学员作答</th></tr></thead>
+        <tbody>${rows}</tbody></table></div>`;
+    $("tr-paper-card").scrollIntoView({behavior: "smooth", block: "start"});
+  } catch (e) { alert("查看卷子失败：" + e.message); }
+}
+
+/* 启动：URL 带券码则自动进入学员端 */
+(function init() {
+  const cred = credentialFromUrl();
+  if (cred.pid && cred.token) {
+    $("in-paper").value = cred.pid;
+    $("in-token").value = cred.token;
+    switchTab("student");
+    openPaper(cred.pid, cred.token);
+  }
+})();
+</script>
+</body>
+</html>

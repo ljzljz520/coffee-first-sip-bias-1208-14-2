@@ -17,6 +17,10 @@
   button { font: inherit; padding: 6px 14px; border: 1px solid var(--line);
            border-radius: 6px; background: #fff; cursor: pointer; }
   button:hover { background: #eef1f4; }
+  a.button { font: inherit; padding: 6px 14px; border: 1px solid var(--line);
+             border-radius: 6px; background: #fff; color: #1f2328;
+             text-decoration: none; cursor: pointer; }
+  a.button:hover { background: #eef1f4; }
   button.primary { background: #4a2c14; color: #fff; border-color: #4a2c14; }
   .muted { color: #57606a; font-size: 13px; }
   .cards { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
@@ -54,6 +58,7 @@
     <button id="btn-swap-view">杯位互换重放：关</button>
     <button id="btn-reset">重新载入验收数据</button>
     <button id="btn-bench">300 万票性能自检</button>
+    <a class="button" href="/retrain" style="text-decoration:none;display:inline-block;">复训出卷 →</a>
     <span class="muted" id="replay-ms"></span>
   </div>
   <div class="bench muted" id="bench-result"></div>
