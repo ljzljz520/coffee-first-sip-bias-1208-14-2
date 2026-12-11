@@ -1,0 +1,227 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>对饮评测窗口</title>
+<style>
+  :root { --ok: #1a7f37; --bad: #b42318; --line: #d0d7de; --bg: #f6f8fa; }
+  * { box-sizing: border-box; }
+  body { font-family: "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+         margin: 0; background: var(--bg); color: #1f2328; }
+  header { background: #4a2c14; color: #fff; padding: 14px 24px; }
+  header h1 { margin: 0; font-size: 20px; }
+  main { max-width: 1080px; margin: 0 auto; padding: 16px 24px 48px; }
+  .banner { font-size: 18px; font-weight: 600; padding: 12px 16px; margin: 16px 0;
+            background: #fff8e6; border: 1px solid #e8c468; border-radius: 8px; }
+  .toolbar { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 12px 0; }
+  button { font: inherit; padding: 6px 14px; border: 1px solid var(--line);
+           border-radius: 6px; background: #fff; cursor: pointer; }
+  button:hover { background: #eef1f4; }
+  button.primary { background: #4a2c14; color: #fff; border-color: #4a2c14; }
+  .muted { color: #57606a; font-size: 13px; }
+  .cards { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+  .card { background: #fff; border: 1px solid var(--line); border-radius: 8px; padding: 14px 16px; }
+  .card h3 { margin: 0 0 4px; font-size: 16px; }
+  .tag { display: inline-block; font-size: 12px; padding: 1px 8px; border-radius: 10px;
+         background: #eaeef2; margin-left: 6px; vertical-align: middle; }
+  .tag.control { background: #fde2e0; }
+  table { border-collapse: collapse; width: 100%; margin: 8px 0; font-size: 13px; }
+  th, td { border: 1px solid var(--line); padding: 4px 8px; text-align: right; }
+  th:first-child, td:first-child { text-align: left; }
+  th { background: #f0f3f6; }
+  .verdict { margin-top: 8px; font-weight: 600; padding: 6px 10px; border-radius: 6px; }
+  .verdict.ok { color: var(--ok); background: #e6f4ea; }
+  .verdict.bad { color: var(--bad); background: #fdecea; }
+  .orderline { margin: 6px 0; font-size: 14px; }
+  h2 { font-size: 17px; margin: 28px 0 8px; }
+  .inc-wrap { max-height: 260px; overflow-y: auto; background: #fff;
+              border: 1px solid var(--line); border-radius: 8px; }
+  form { background: #fff; border: 1px solid var(--line); border-radius: 8px;
+         padding: 14px 16px; display: flex; gap: 14px; align-items: center; flex-wrap: wrap; }
+  input[type=text] { font: inherit; padding: 5px 8px; border: 1px solid var(--line); border-radius: 6px; }
+  select { font: inherit; padding: 5px 8px; }
+  #form-result { font-weight: 600; }
+  .bench { margin-top: 6px; font-size: 13px; }
+</style>
+</head>
+<body>
+<header><h1>对饮评测窗口 · 双杯盲评</h1></header>
+<main>
+  <div class="banner" id="lean-banner">载入中…</div>
+
+  <div class="toolbar">
+    <button class="primary" id="btn-replay">重放分析</button>
+    <button id="btn-swap-view">杯位互换重放：关</button>
+    <button id="btn-reset">重新载入验收数据</button>
+    <button id="btn-bench">300 万票性能自检</button>
+    <span class="muted" id="replay-ms"></span>
+  </div>
+  <div class="bench muted" id="bench-result"></div>
+  <div class="muted" id="cal-line"></div>
+
+  <div class="cards" id="flights"></div>
+
+  <h2>漏喝一杯的票（单独列出，不计入统计）<span class="muted" id="inc-count"></span></h2>
+  <div class="inc-wrap">
+    <table id="inc-table">
+      <thead><tr><th>序号</th><th>品评员</th><th>评测组</th><th>上杯顺序</th><th>漏喝</th><th>来源</th></tr></thead>
+      <tbody></tbody>
+    </table>
+  </div>
+
+  <h2>现场录票</h2>
+  <form id="ballot-form">
+    <label>评测组 <select id="f-flight"></select></label>
+    <label>品评员 <input type="text" id="f-taster" value="现场品评员" size="10"></label>
+    <label><input type="checkbox" id="f-tasted-first" checked> 已喝第一杯</label>
+    <label><input type="checkbox" id="f-tasted-second" checked> 已喝第二杯</label>
+    <label>更喜欢：
+      <label><input type="radio" name="choice" value="first" checked> 第一杯</label>
+      <label><input type="radio" name="choice" value="second"> 第二杯</label>
+    </label>
+    <button type="submit" class="primary">提交</button>
+    <span id="form-result"></span>
+  </form>
+</main>
+
+<script>
+let swapView = false;
+let lastState = null;
+
+const pct = (x, d=1) => x === null || x === undefined ? "—" : (x * 100).toFixed(d) + "%";
+const pp = (x, d=2) => x === null || x === undefined ? "—" : x.toFixed(d) + " pp";
+const esc = s => String(s).replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+
+async function api(path, body) {
+  const opt = body === undefined ? {} :
+    {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)};
+  const r = await fetch(path, opt);
+  return await r.json();
+}
+
+async function loadState() {
+  lastState = await api("/api/state" + (swapView ? "?swap=1" : ""));
+  render();
+}
+
+function render() {
+  const s = lastState;
+  document.getElementById("lean-banner").textContent =
+    s.lean_text + (swapView ? "　（杯位互换重放视图）" : "");
+  document.getElementById("replay-ms").textContent =
+    `本次重放 ${s.n_complete.toLocaleString()} 张有效票，耗时 ${s.replay_ms.toFixed(1)} ms`;
+  const c = s.calibration;
+  document.getElementById("cal-line").textContent =
+    `对照组标定：独立对饮 ${c.n_panels} 组 × ${c.ballots_per_panel} 票，` +
+    `均值 ${c.mean.toFixed(2)} pp，接受区间 [${c.lo.toFixed(2)}, ${c.hi.toFixed(2)}] pp`;
+
+  const root = document.getElementById("flights");
+  root.innerHTML = "";
+  for (const f of s.flights) {
+    const aFirst = f.serving_order === "AB";
+    const next = aFirst ? f.sample_a : f.sample_b;
+    const card = document.createElement("div");
+    card.className = "card";
+    card.innerHTML = `
+      <h3>${esc(f.name)}<span class="tag ${f.kind === "control" ? "control" : ""}">
+        ${f.kind === "control" ? "偏苦对照" : "同壶分装"}</span></h3>
+      <div class="orderline">下一组上杯顺序：先上 <b>${esc(next)}</b>
+        <button data-swap="${f.id}">对调上杯顺序</button></div>
+      <table>
+        <tr><th>上杯顺序</th><th>票数</th><th>${esc(f.sample_a)}偏好率(原始)</th>
+            <th>${esc(f.sample_b)}偏好率(原始)</th></tr>
+        <tr><td>先上${esc(f.sample_a)}</td><td>${f.n_ab.toLocaleString()}</td>
+            <td>${pct(f.rate_first_pos_ab)}</td>
+            <td>${f.rate_first_pos_ab === null ? "—" : pct(1 - f.rate_first_pos_ab)}</td></tr>
+        <tr><td>先上${esc(f.sample_b)}</td><td>${f.n_ba.toLocaleString()}</td>
+            <td>${f.rate_first_pos_ba === null ? "—" : pct(1 - f.rate_first_pos_ba)}</td>
+            <td>${pct(f.rate_first_pos_ba)}</td></tr>
+      </table>
+      <table>
+        <tr><th>去偏后偏好率</th><th>${esc(f.sample_a)}</th><th>${esc(f.sample_b)}</th>
+            <th>差值</th><th>座次偏好</th></tr>
+        <tr><td>杯位互换重放取均值</td>
+            <td>${pct(f.pref_a, 2)}</td><td>${pct(f.pref_b, 2)}</td>
+            <td>${pp(f.diff_pp)}</td>
+            <td>${f.pos_bias_pp === null ? "—" :
+              (f.pos_bias_pp >= 0 ? "第一口 +" : "第二口 +") + Math.abs(f.pos_bias_pp).toFixed(2) + " pp"}</td></tr>
+      </table>
+      <div class="verdict ${f.verdict.ok ? "ok" : "bad"}">
+        ${f.verdict.ok ? "通过" : "未通过"} · ${esc(f.verdict.text)}</div>
+      <div class="muted">有效票 ${f.n.toLocaleString()} · 漏喝票 ${f.incomplete.toLocaleString()}（单独列出）</div>
+    `;
+    root.appendChild(card);
+  }
+  root.querySelectorAll("button[data-swap]").forEach(btn => {
+    btn.onclick = async () => {
+      await api(`/api/flights/${btn.dataset.swap}/swap`, {});
+      await loadState();
+    };
+  });
+
+  document.getElementById("inc-count").textContent =
+    `　共 ${s.n_incomplete.toLocaleString()} 张`;
+  const tbody = document.querySelector("#inc-table tbody");
+  tbody.innerHTML = "";
+  const missedText = {first: "第一杯", second: "第二杯", both: "两杯"};
+  for (const r of s.incomplete_records) {
+    const tr = document.createElement("tr");
+    tr.innerHTML = `<td>${r.seq}</td><td>${esc(r.taster)}</td><td>${esc(r.flight_name)}</td>
+      <td>${r.order === "AB" ? "先上甲样" : "先上乙样"}</td>
+      <td>${missedText[r.missed] || r.missed}</td>
+      <td>${r.source === "live" ? "现场" : "模拟"}</td>`;
+    tbody.appendChild(tr);
+  }
+
+  const sel = document.getElementById("f-flight");
+  sel.innerHTML = "";
+  for (const f of s.flights) {
+    const o = document.createElement("option");
+    o.value = f.id;
+    o.textContent = `${f.name}（下一组先上：${f.serving_order === "AB" ? f.sample_a : f.sample_b}）`;
+    sel.appendChild(o);
+  }
+}
+
+document.getElementById("btn-replay").onclick = async () => {
+  lastState = await api("/api/replay", {swap: swapView});
+  render();
+};
+document.getElementById("btn-swap-view").onclick = async (e) => {
+  swapView = !swapView;
+  e.target.textContent = "杯位互换重放：" + (swapView ? "开" : "关");
+  await loadState();
+};
+document.getElementById("btn-reset").onclick = async () => {
+  lastState = await api("/api/reset", {});
+  render();
+};
+document.getElementById("btn-bench").onclick = async () => {
+  const el = document.getElementById("bench-result");
+  el.textContent = "性能自检运行中（约数秒）…";
+  const r = await api("/api/benchmark", {});
+  el.textContent = r.error ? ("自检失败：" + r.error) :
+    `两核回放 ${r.n.toLocaleString()} 对选择记录：正放 ${r.replay_s.toFixed(3)} s，` +
+    `杯位互换重放 ${r.swap_replay_s.toFixed(3)} s（要求 < 4 s）` +
+    (r.ok ? "，达标" : "，未达标");
+};
+document.getElementById("ballot-form").onsubmit = async (e) => {
+  e.preventDefault();
+  const choice = document.querySelector("input[name=choice]:checked");
+  const r = await api("/api/ballots", {
+    flight_id: +document.getElementById("f-flight").value,
+    taster: document.getElementById("f-taster").value,
+    tasted_first: document.getElementById("f-tasted-first").checked,
+    tasted_second: document.getElementById("f-tasted-second").checked,
+    choice: choice ? choice.value : null,
+  });
+  document.getElementById("form-result").textContent =
+    r.status === "counted" ? "已计入统计" :
+    r.status === "incomplete" ? "漏喝一杯：已单独列入下表，不计入统计" : ("错误：" + (r.error || ""));
+  await loadState();
+};
+
+loadState();
+</script>
+</body>
+</html>
